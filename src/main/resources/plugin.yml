@@ -1,7 +1,7 @@
 name: SoulAnchor
 version: 1.0.5
 main: vn.haohan.soulanchor.SoulAnchorPlugin
-api-version: '1.21'
+api-version: '26.3'
 author: HaoHanSMP
 description: Personal Soul Anchor teleport network.
 commands:

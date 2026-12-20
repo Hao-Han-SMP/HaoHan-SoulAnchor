@@ -6,7 +6,7 @@
 
 A personal teleport plugin for HaoHan SMP, built around physical Soul Anchors with limits and survival-friendly costs.
 
-[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11-62B47A?style=for-the-badge&logo=minecraft&logoColor=white)](https://www.minecraft.net/)
+[![Minecraft](https://img.shields.io/badge/Minecraft-26.3-62B47A?style=for-the-badge&logo=minecraft&logoColor=white)](https://www.minecraft.net/)
 [![Paper](https://img.shields.io/badge/Paper-API-222222?style=for-the-badge&logo=paper&logoColor=white)](https://papermc.io/)
 [![Purpur](https://img.shields.io/badge/Purpur-Compatible-8A4FFF?style=for-the-badge)](https://purpurmc.org/)
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.org/)
@@ -18,7 +18,7 @@ Language: [Tiếng Việt](README.md) | English
 
 ## Overview
 
-Soul Anchor is a Minecraft plugin for Paper/Purpur `1.21.11` survival servers. It lets players place private Soul Anchors in the world, open a GUI to choose destinations, and teleport with clear costs instead of behaving like a free `/home` command.
+Soul Anchor is a Minecraft plugin for Paper/Purpur `26.3` survival servers. It lets players place private Soul Anchors in the world, open a GUI to choose destinations, and teleport with clear costs instead of behaving like a free `/home` command.
 
 Each Soul Anchor is a physical teleport point. Players must interact with an anchor to open their own teleport network, then choose another owned anchor as the destination. By default, each player may own up to `3` Soul Anchors.
 
@@ -28,7 +28,7 @@ Each Soul Anchor is a physical teleport point. Players must interact with an anc
 | --- | --- |
 | Paper API | Main server plugin API. |
 | Purpur | Recommended server runtime. |
-| Java 21 | Main language and runtime. |
+| Java 25 | Main language and runtime. |
 | Gradle | Dependency management and jar build. |
 | Resource Pack | Custom Soul Anchor model and textures. |
 
@@ -72,7 +72,7 @@ Later tiers use the same formula: the required level increases by `10` per `1,00
 
 ## Requirements
 
-- Paper or Purpur `1.21.11`.
+- Paper or Purpur `26.3`.
 - Java `21`.
 - The included Gradle Wrapper if building from source.
 - Soul Anchor resource pack for the custom model.

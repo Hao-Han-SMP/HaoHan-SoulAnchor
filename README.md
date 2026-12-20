@@ -6,7 +6,7 @@
 
 Plugin dịch chuyển cá nhân dành cho HaoHan SMP.
 
-[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11-62B47A?style=for-the-badge&logo=minecraft&logoColor=white)](https://www.minecraft.net/)
+[![Minecraft](https://img.shields.io/badge/Minecraft-26.3-62B47A?style=for-the-badge&logo=minecraft&logoColor=white)](https://www.minecraft.net/)
 [![Paper](https://img.shields.io/badge/Paper-API-222222?style=for-the-badge&logo=paper&logoColor=white)](https://papermc.io/)
 [![Purpur](https://img.shields.io/badge/Purpur-Compatible-8A4FFF?style=for-the-badge)](https://purpurmc.org/)
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.org/)
@@ -18,7 +18,7 @@ Ngôn ngữ: Tiếng Việt | [English](README.en.md)
 
 ## Tổng Quan
 
-Soul Anchor là plugin Minecraft dành cho server survival Paper/Purpur `1.21.11`. Plugin cho phép người chơi đặt các Soul Anchor riêng trong thế giới, mở GUI để chọn điểm đến, và dịch chuyển với chi phí rõ ràng thay vì hoạt động như một lệnh `/home` miễn phí.
+Soul Anchor là plugin Minecraft dành cho server survival Paper/Purpur `26.3`. Plugin cho phép người chơi đặt các Soul Anchor riêng trong thế giới, mở GUI để chọn điểm đến, và dịch chuyển với chi phí rõ ràng thay vì hoạt động như một lệnh `/home` miễn phí.
 
 Mỗi Soul Anchor là một điểm dịch chuyển vật lý. Người chơi phải tương tác với anchor để mở mạng dịch chuyển của mình, sau đó chọn một anchor khác làm điểm đến. Mặc định mỗi người chơi sở hữu tối đa `3` Soul Anchor.
 
@@ -28,7 +28,7 @@ Mỗi Soul Anchor là một điểm dịch chuyển vật lý. Người chơi ph
 | --- | --- |
 | Paper API | Nền tảng API chính để phát triển plugin server. |
 | Purpur | Môi trường server khuyến nghị để triển khai. |
-| Java 21 | Ngôn ngữ và runtime chính của plugin. |
+| Java 25 | Ngôn ngữ và runtime chính của plugin. |
 | Gradle | Quản lý dependency và build file `.jar`. |
 | Resource Pack | Hiển thị model và texture Soul Anchor tùy chỉnh. |
 
@@ -72,7 +72,7 @@ Các mốc tiếp theo tiếp tục theo cùng công thức: level yêu cầu t�
 
 ## Yêu Cầu
 
-- Minecraft server chạy Paper hoặc Purpur `1.21.11`.
+- Minecraft server chạy Paper hoặc Purpur `26.3`.
 - Java `21`.
 - Gradle Wrapper đã được tích hợp sẵn nếu cần build từ mã nguồn.
 - Resource pack Soul Anchor để hiển thị model tùy chỉnh.
