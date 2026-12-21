@@ -35,6 +35,7 @@ import vn.haohan.soulanchor.service.MessageService;
 import vn.haohan.soulanchor.service.TeleportCostService;
 import vn.haohan.soulanchor.service.TransientFakePlayer;
 
+import net.kyori.adventure.key.Key;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
@@ -56,7 +57,7 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Item;
@@ -705,6 +706,13 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
         }.runTaskTimer(this, 0L, animationIntervalTicks);
     }
 
+    private boolean teleportPlayer(Player player, Location destination) {
+        if (!sameWorld(player.getLocation(), destination) && !player.getPassengers().isEmpty()) {
+            player.eject();
+        }
+        return player.teleport(destination);
+    }
+
     private void finishTeleport(Player player, UUID sourceId, UUID targetId) {
         Anchor source = anchorsById.get(sourceId);
         Anchor target = anchorsById.get(targetId);
@@ -722,7 +730,7 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
             player.giveExp(-cost.experiencePoints());
         }
 
-        boolean teleported = player.teleport(destination);
+        boolean teleported = teleportPlayer(player, destination);
         if (!teleported) {
             if (!player.hasPermission("soulanchor.bypass.cost")) {
                 player.getInventory().addItem(new ItemStack(Material.ECHO_SHARD, cost.shards()));
@@ -1431,14 +1439,22 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
         private final Vector facingDirection;
         private final double baseRiseHeight;
         private final double maxRiseHeight;
+        private static final Key POST_CAMERA = Key.key("haohan", "soul_anchor_camera");
+        private static final Key POST_ASCEND = Key.key("haohan", "soul_anchor_ascend");
+        private static final Key POST_JUMP = Key.key("haohan", "soul_anchor_jump");
+        private static final Key POST_DESCEND = Key.key("haohan", "soul_anchor_descend");
+        private static final Key POST_FLASH = Key.key("haohan", "soul_anchor_flash");
+        private static final List<Key> ALL_POST_EFFECTS = List.of(
+                POST_CAMERA, POST_ASCEND, POST_JUMP, POST_DESCEND, POST_FLASH);
+
         private final Entity fakePlayer;
-        private ArmorStand camera;
-        private final ItemDisplay flashDisplay;
+        private ItemDisplay camera;
         private final boolean wasInvisible;
         private final GameMode previousGameMode;
         private int lastFlashStage = -1;
         private int flashTicks;
-        private int flashFrameTotal;
+        private Key activeStagePostEffect;
+        private boolean flashPostEffectActive;
         private boolean destinationArrivalEffectPlayed;
         private boolean destinationCameraSnapped;
         private boolean playerCameraActive;
@@ -1481,7 +1497,7 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
             this.previousGameMode = player.getGameMode();
             this.fakePlayer = createFakePlayer(startLocation, player);
             this.camera = createCamera(startLocation, player);
-            this.flashDisplay = createFlashDisplay(cameraStartLocation);
+            setStagePostEffect(POST_CAMERA);
             playFlashEffect(cameraStartLocation, 0);
             player.teleport(lockLocation);
             player.setInvisible(true);
@@ -1500,41 +1516,20 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
             player.playSound(startLocation, Sound.BLOCK_SCULK_CATALYST_BLOOM, 0.8F, 0.8F);
         }
 
-        private ArmorStand createCamera(Location soulLocation, Player player) {
+        private ItemDisplay createCamera(Location soulLocation, Player player) {
             Location cameraLocation = cameraStartLocation.clone();
             cameraLocation.setYaw(soulLocation.getYaw());
             cameraLocation.setPitch(soulLocation.getPitch());
-            return cameraLocation.getWorld().spawn(cameraLocation, ArmorStand.class, entity -> {
-                entity.setInvisible(true);
-                entity.setMarker(true);
-                entity.setSmall(true);
-                entity.setBasePlate(false);
-                entity.setArms(false);
-                entity.setGravity(false);
-                entity.setInvulnerable(true);
-                entity.setSilent(true);
-                entity.setCollidable(false);
-                entity.setCustomNameVisible(false);
-            });
+            return createCameraAt(cameraLocation);
         }
 
-        private ItemDisplay createFlashDisplay(Location location) {
-            return location.getWorld().spawn(location, ItemDisplay.class, display -> {
-                display.setItemStack(createFlashStack(910000));
-                display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
-                display.setBillboard(Display.Billboard.CENTER);
-                display.setViewRange(64F);
-                display.setDisplayWidth(16.0F);
-                display.setDisplayHeight(16.0F);
-                display.setBrightness(new Display.Brightness(15, 15));
-                display.setShadowStrength(0F);
-                display.setShadowRadius(0F);
-                display.setInterpolationDuration(1);
-                display.setInterpolationDelay(-1);
-                display.setTransformation(new Transformation(
-                        new Vector3f(), new Quaternionf(), new Vector3f(0.01F), new Quaternionf()));
-                display.setInvisible(true);
-                display.setPersistent(false);
+        private ItemDisplay createCameraAt(Location cameraLocation) {
+            return cameraLocation.getWorld().spawn(cameraLocation, ItemDisplay.class, entity -> {
+                entity.setItemStack(null);
+                entity.setInvulnerable(true);
+                entity.setSilent(true);
+                entity.setPersistent(false);
+                entity.setTeleportDuration(1);
             });
         }
 
@@ -1556,11 +1551,11 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
                     && player.getSpectatorTarget() != null) {
                 player.setSpectatorTarget(null);
             }
-            updateFlashDisplay();
+            updateFlashPostEffect();
         }
 
         private void animateCamera(double progress) {
-            if (!camera.isValid()) {
+            if (!player.isOnline()) {
                 return;
             }
 
@@ -1571,39 +1566,36 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
             Location destinationBase = destinationAnchorLocation.clone().add(0D, eyeHeight + baseRiseHeight, 0D);
             Location destinationGround = destinationAnchorLocation.clone().add(0D, eyeHeight, 0D);
             Location destinationHigh = destinationAnchorLocation.clone().add(0D, eyeHeight + maxRiseHeight, 0D);
+            Vector downDirection = new Vector(0D, -1D, 0D);
 
-            // The normalized timeline is deliberately distance-independent.
-            // Only the first lift and the final landing are smooth. Every
-            // height state between them is an instant camera teleport.
-            if (clamped < 0.04D) {
-                Location next = interpolate(cameraStartLocation, sourceGround, smoothstep(clamped / 0.04D));
-                next.setDirection(cameraStartLocation.getDirection());
+            // Phase 1: GTA VI-style smooth pull-back + upward lift with gradual pitch-down.
+            if (clamped < 0.06D) {
+                double local = easeOutCubic(clamped / 0.06D);
+                Location next = interpolate(cameraStartLocation, sourceGround, local);
+                next.setDirection(interpolateDirection(cameraStartLocation.getDirection(), downDirection, local * 0.25D));
+                setStagePostEffect(POST_CAMERA);
                 smoothCamera(next);
                 return;
             }
-            if (clamped < 0.20D) {
+            if (clamped < 0.22D) {
+                double local = smoothstep((clamped - 0.06D) / 0.16D);
                 Location firstHigh = highLocation(sourceGround, baseRiseHeight);
-                Location next = interpolate(sourceGround, firstHigh, smoothstep((clamped - 0.04D) / 0.16D));
-                next.setDirection(new Vector(0D, -1D, 0D));
-                smoothCamera(next);
-                return;
-            }
-            if (clamped < 0.26D) {
-                Location next = highLocation(sourceGround, baseRiseHeight + 0.20D
-                        * smoothstep((clamped - 0.20D) / 0.06D));
-                next.setDirection(new Vector(0D, -1D, 0D));
+                Location next = interpolate(sourceGround, firstHigh, local);
+                next.setDirection(interpolateDirection(cameraStartLocation.getDirection(), downDirection, 0.25D + 0.75D * local));
+                setStagePostEffect(POST_CAMERA);
                 smoothCamera(next);
                 return;
             }
 
-            // Ascending direction: three equal flash states. The camera is
-            // teleported to the new height at the state boundary; it never
-            // flies through the 15-block gap between states.
-            if (clamped < 0.56D) {
-                int stage = Math.min(2, (int) ((clamped - 0.26D) / 0.10D));
-                double stateHeight = baseRiseHeight + stage * 15D;
-                Location next = highLocation(sourceGround, Math.min(maxRiseHeight, stateHeight));
-                next.setDirection(new Vector(0D, -1D, 0D));
+            // Phase 2: Ascending beats (3 GTA-style altitude snaps with gentle upward drift per beat).
+            if (clamped < 0.54D) {
+                double phaseProgress = (clamped - 0.22D) / 0.32D;
+                int stage = Math.min(2, (int) (phaseProgress * 3D));
+                double beatLocal = easeOutCubic(Math.min(1D, phaseProgress * 3D - stage));
+                double stateHeight = Math.min(maxRiseHeight, baseRiseHeight + stage * 15D + beatLocal * 2.2D);
+                Location next = highLocation(sourceGround, stateHeight);
+                next.setDirection(downDirection);
+                setStagePostEffect(POST_ASCEND);
                 if (stage != lastFlashStage) {
                     switchToPlayerCamera(next);
                     lastFlashStage = stage;
@@ -1614,57 +1606,80 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
                 return;
             }
 
-            // Move only a short visible distance, then switch the camera to
-            // the destination high point in one server-side teleport.
-            if (clamped < 0.62D) {
-                double local = smoothstep((clamped - 0.56D) / 0.06D);
-                Location shortMove = sourceHigh.clone().add(
-                        destinationAnchorLocation.toVector().subtract(startLocation.toVector())
-                                .normalize().multiply(2.0D * local));
-                shortMove.setDirection(new Vector(0D, -1D, 0D));
+            // Phase 3: High-altitude cross-map warp glide with strong radial blur & chromatic split.
+            if (clamped < 0.64D) {
+                setStagePostEffect(POST_JUMP);
+                double local = smoothstep((clamped - 0.54D) / 0.10D);
+                Vector travelDir = destinationAnchorLocation.toVector().subtract(startLocation.toVector());
+                if (travelDir.lengthSquared() < 0.0001D) {
+                    travelDir = facingDirection.clone();
+                } else {
+                    travelDir.normalize();
+                }
                 if (clamped >= 0.59D) {
+                    double afterSnap = easeOutCubic((clamped - 0.59D) / 0.05D);
+                    Location arrivalGlide = destinationHigh.clone().subtract(
+                            travelDir.clone().multiply(2.4D * (1D - afterSnap)));
+                    arrivalGlide.setDirection(downDirection);
                     if (!destinationCameraSnapped) {
-                        teleportPlayerCamera(destinationHigh);
-                        player.playSound(player.getLocation(), Sound.BLOCK_PORTAL_TRAVEL, 1.0F, 1.0F);
+                        teleportPlayerCamera(arrivalGlide);
+                        player.playSound(player.getLocation(), Sound.BLOCK_PORTAL_TRAVEL, 0.85F, 1.15F);
                         destinationCameraSnapped = true;
-                        playFlashEffect(destinationHigh, 2);
+                        lastFlashStage = -1;
+                        playFlashEffect(arrivalGlide, 2);
+                    } else {
+                        teleportPlayerCamera(arrivalGlide);
                     }
                 } else {
+                    Location shortMove = sourceHigh.clone().add(travelDir.clone().multiply(3.0D * local));
+                    shortMove.setDirection(downDirection);
                     teleportPlayerCamera(shortMove);
                 }
                 return;
             }
 
-            // Descending direction: play the three height/flash states in
-            // reverse order. This is the inverse of the ascending sequence.
-            if (clamped < 0.92D) {
-                int stage = Math.min(2, (int) ((clamped - 0.62D) / 0.10D));
-                double stateHeight = baseRiseHeight + (2 - stage) * 15D;
-                Location next = destinationAnchorLocation.clone()
-                        .add(0D, eyeHeight + Math.min(maxRiseHeight, stateHeight), 0D);
-                next.setDirection(new Vector(0D, -1D, 0D));
+            // Phase 4: Descending beats (3 reverse altitude snaps with gentle downward drift per beat).
+            if (clamped < 0.90D) {
+                double phaseProgress = (clamped - 0.64D) / 0.26D;
+                int stage = Math.min(2, (int) (phaseProgress * 3D));
+                double beatLocal = easeOutCubic(Math.min(1D, phaseProgress * 3D - stage));
+                double stateHeight = Math.max(baseRiseHeight,
+                        Math.min(maxRiseHeight, baseRiseHeight + (2 - stage) * 15D - beatLocal * 2.2D));
+                Location next = destinationAnchorLocation.clone().add(0D, eyeHeight + stateHeight, 0D);
+                next.setDirection(downDirection);
+                setStagePostEffect(POST_DESCEND);
                 if (stage != lastFlashStage) {
                     teleportPlayerCamera(next);
                     lastFlashStage = stage;
-                    playFlashEffect(next, stage);
+                    playFlashEffect(next, 2 - stage);
                 } else {
                     teleportPlayerCamera(next);
                 }
                 return;
             }
 
-            // The final small drop is the reverse of the initial smooth lift.
-            Location next = interpolate(destinationBase, destinationGround,
-                    smoothstep((clamped - 0.92D) / 0.08D));
-            next.setDirection(new Vector(0D, -1D, 0D));
+            // Phase 5: Smooth GTA VI landing drop + gradual pitch-up into destination view.
+            double landLocal = easeOutCubic((clamped - 0.90D) / 0.10D);
+            Location next = interpolate(destinationBase, destinationGround, landLocal);
+            next.setDirection(interpolateDirection(downDirection, facingDirection, landLocal));
+            setStagePostEffect(POST_CAMERA);
             if (playerCameraActive) {
                 playerCameraActive = false;
-                camera.teleport(destinationBase);
-                if (player.isOnline() && player.getGameMode() == GameMode.SPECTATOR) {
+                Location landingStart = destinationBase.clone();
+                landingStart.setDirection(downDirection);
+                if (camera == null || !camera.isValid() || !sameWorld(camera.getLocation(), landingStart)) {
+                    if (camera != null && camera.isValid()) {
+                        camera.remove();
+                    }
+                    camera = createCameraAt(landingStart);
+                } else {
+                    camera.teleport(landingStart);
+                }
+                if (player.isOnline() && player.getGameMode() == GameMode.SPECTATOR && camera != null && camera.isValid()) {
                     player.setSpectatorTarget(camera);
                 }
             }
-            if (!destinationArrivalEffectPlayed && clamped >= 0.94D) {
+            if (!destinationArrivalEffectPlayed && clamped >= 0.92D) {
                 destinationArrivalEffectPlayed = true;
                 playFlashEffect(destinationGround, 0);
             }
@@ -1679,8 +1694,8 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
             Location playerLocation = eyeLocation.clone().subtract(0D, eyeHeight, 0D);
             playerLocation.setYaw(eyeLocation.getYaw());
             playerLocation.setPitch(eyeLocation.getPitch());
-            player.teleport(playerLocation);
-            if (camera != null && camera.isValid()) {
+            teleportPlayer(player, playerLocation);
+            if (camera != null && camera.isValid() && sameWorld(camera.getLocation(), eyeLocation)) {
                 camera.teleport(eyeLocation);
             }
         }
@@ -1714,6 +1729,27 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
             return clamped * clamped * (3D - 2D * clamped);
         }
 
+        private double easeOutCubic(double value) {
+            double clamped = Math.max(0D, Math.min(1D, value));
+            double inv = 1D - clamped;
+            return 1D - inv * inv * inv;
+        }
+
+        private void setStagePostEffect(Key stageKey) {
+            if (!player.isOnline() || Objects.equals(activeStagePostEffect, stageKey)) {
+                return;
+            }
+            var postEffects = player.postEffects();
+            if (activeStagePostEffect != null) {
+                postEffects.remove(activeStagePostEffect);
+            }
+            if (stageKey != null) {
+                postEffects.add(stageKey);
+            }
+            activeStagePostEffect = stageKey;
+            postEffects.update();
+        }
+
         private void playFlashEffect(Location location, int highState) {
             World world = location.getWorld();
             if (world == null) {
@@ -1722,64 +1758,49 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
             float pitch = 0.85F + highState * 0.18F;
             world.playSound(location, Sound.BLOCK_END_PORTAL_FRAME_FILL, 1.0F, pitch);
             if (player.isOnline()) {
-                // Snappy lightning flash: roughly 7 ticks total, independent of cadence
                 long updateTicks = Math.max(1L, Math.min(4L,
                         getConfig().getLong("teleport.animation-update-interval-ticks", 1L)));
-                flashFrameTotal = Math.max(5, (int) Math.ceil(7D / updateTicks));
-                flashTicks = flashFrameTotal;
+                flashTicks = Math.max(2, (int) Math.ceil(4D / updateTicks));
+                if (!flashPostEffectActive) {
+                    player.postEffects().add(POST_FLASH);
+                    player.postEffects().update();
+                    flashPostEffectActive = true;
+                }
             }
         }
 
-        private void updateFlashDisplay() {
-            if (flashDisplay == null || !flashDisplay.isValid()) {
+        private void updateFlashPostEffect() {
+            if (!player.isOnline()) {
                 return;
             }
-            if (flashTicks <= 0) {
-                flashDisplay.setItemStack(createFlashStack(910000));
-                flashDisplay.setInvisible(true);
+            if (flashTicks > 0) {
+                flashTicks--;
                 return;
             }
-
-            Location eyeLoc = playerCameraActive && player.isOnline()
-                    ? player.getEyeLocation()
-                    : (camera != null && camera.isValid() ? camera.getLocation()
-                    : (player.isOnline() ? player.getEyeLocation() : null));
-            if (eyeLoc == null) {
-                flashDisplay.setItemStack(createFlashStack(910000));
-                flashDisplay.setInvisible(true);
-                return;
+            if (flashPostEffectActive) {
+                player.postEffects().remove(POST_FLASH);
+                player.postEffects().update();
+                flashPostEffectActive = false;
             }
-
-            Location displayLocation = eyeLoc.clone()
-                    .add(eyeLoc.getDirection().normalize().multiply(0.55D));
-            flashDisplay.teleport(displayLocation);
-            flashDisplay.setRotation(eyeLoc.getYaw(), eyeLoc.getPitch());
-
-            int frame = flashFrameTotal - flashTicks;
-            double t = flashFrameTotal <= 1 ? 1D : frame / (double) (flashFrameTotal - 1);
-            // Snappy lightning burst: quick rise to peak whiteout at t~0.18, smooth fast decay
-            double envelope = t < 0.18D ? (t / 0.18D) : Math.pow(Math.max(0D, 1.0D - (t - 0.18D) / 0.82D), 1.3D);
-            float scale = (float) (8D + 42D * envelope);
-            flashDisplay.setTransformation(new Transformation(
-                    new Vector3f(), new Quaternionf(), new Vector3f(scale, scale, 0.08F), new Quaternionf()));
-            int alphaModel = envelope <= 0.02D ? 910000
-                    : envelope < 0.25D ? 910001
-                    : envelope < 0.50D ? 910002
-                    : envelope < 0.75D ? 910003
-                    : envelope < 0.90D ? 910004 : 910005;
-            flashDisplay.setItemStack(createFlashStack(alphaModel));
-            flashDisplay.setInvisible(envelope <= 0.02D);
-            flashTicks--;
         }
 
-        private ItemStack createFlashStack(int customModelData) {
-            ItemStack stack = new ItemStack(Material.PAPER);
-            ItemMeta meta = stack.getItemMeta();
-            if (meta != null) {
-                meta.setCustomModelData(customModelData);
-                stack.setItemMeta(meta);
+        private void clearSoulAnchorPostEffects() {
+            if (!player.isOnline()) {
+                return;
             }
-            return stack;
+            var postEffects = player.postEffects();
+            boolean changed = false;
+            for (Key key : ALL_POST_EFFECTS) {
+                if (postEffects.remove(key)) {
+                    changed = true;
+                }
+            }
+            if (changed) {
+                postEffects.update();
+            }
+            activeStagePostEffect = null;
+            flashPostEffectActive = false;
+            flashTicks = 0;
         }
 
         private Location interpolate(Location from, Location to, double progress) {
@@ -1792,25 +1813,7 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
             if (camera != null && camera.isValid()) {
                 camera.remove();
             }
-            if (flashDisplay != null && flashDisplay.isValid()) {
-                if (flashTicks > 0) {
-                    new BukkitRunnable() {
-                        @Override
-                        public void run() {
-                            if (!player.isOnline() || flashTicks <= 0) {
-                                if (flashDisplay.isValid()) {
-                                    flashDisplay.remove();
-                                }
-                                cancel();
-                                return;
-                            }
-                            updateFlashDisplay();
-                        }
-                    }.runTaskTimer(SoulAnchorPlugin.this, 1L, 1L);
-                } else {
-                    flashDisplay.remove();
-                }
-            }
+            clearSoulAnchorPostEffects();
         }
 
         private void restorePlayer() {
@@ -1834,9 +1837,7 @@ public final class SoulAnchorPlugin extends JavaPlugin implements CommandExecuto
             if (camera != null && camera.isValid()) {
                 camera.remove();
             }
-            if (flashDisplay != null && flashDisplay.isValid()) {
-                flashDisplay.remove();
-            }
+            clearSoulAnchorPostEffects();
             if (notify && player.isOnline()) {
                 send(player, "warmup-cancelled");
                 player.playSound(player.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, 0.6F, 1F);
